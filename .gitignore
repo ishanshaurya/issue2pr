@@ -1,0 +1,23 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+dist/
+*.egg-info/
+
+# Tool caches
+.pytest_cache/
+.ruff_cache/
+
+# Secrets (D25): only .env.example is committed
+.env
+.env.*
+!.env.example
+
+# Run logs (G15)
+runs/
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
