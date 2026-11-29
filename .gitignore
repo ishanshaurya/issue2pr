@@ -21,3 +21,6 @@ runs/
 .DS_Store
 .idea/
 .vscode/
+
+# Local agent notes, kept out of the repo
+CLAUDE.md
