@@ -4,7 +4,7 @@
 
 **Done when:** `issue2pr run --repo <copy of fixtures/minilib> --task "<text>"` passes ≥9 of 18 runs (6 tasks × 3) on Gemini, caps enforced, JSONL log written, unit tests green.
 
-**Status:** decisions done (G1–G23 confirmed 2026-11-29/30). Build in progress: 1.1–1.2 done. Next: step 1.3.
+**Status:** decisions done (G1–G24 confirmed 2026-11-29/30). Build in progress: 1.1–1.3 done. Next: step 1.4.
 
 ## Locked decisions that apply (see `../DECISIONS.md`)
 
@@ -49,6 +49,7 @@
 | G21 | Caps: 40 tool calls + a per-call context limit (~60k tokens) + a cumulative ceiling (~600k). Starting values; tune at 1.8 after measuring real runs. (2026-11-30) | Re-sent history makes a 200k cumulative cap trip at ~step 15–20, so the step cap could never fire; now both can. | D9 |
 | G22 | CLI gets `--sandbox host\|docker`, default `host`. P1 implements host only (docker → exit 3 "not available"); P2 adds docker; P3 worker passes docker; pg-bug-bench keeps host and uses its own container. (2026-11-30) | Keeps the stable contract working for pg-bug-bench (own Postgres + network); adding a flag later is additive. | D14, CLI contract |
 | G23 | Create public GitHub repo `ishanshaurya/issue2pr` **before step 1.3**: push `main` + `p1-core-loop`, open the P1 PR at 1.9, add CI (ruff + pytest) then. Only on the owner's go-ahead. (2026-11-30) | D26 needs real PRs; pg-bug-bench needs something to pin and pip-install. No secrets are committed (`.env` ignored). | D26 |
+| G24 | `HostRunner` runs commands with secret-looking env vars removed: any name containing `KEY`, `TOKEN`, `SECRET` or `PASSWORD`. Other vars (incl. `PATH`) pass through. (2026-11-30) | API keys from `.env` (1.8) and the P3 GitHub token would otherwise print via `env` into LLM context and the JSONL log. Found by the security review of 1.3. | D12 |
 
 ## Module design
 
@@ -100,7 +101,7 @@ Leaves first, so every step is testable without API keys until the real provider
 |---|---|---|---|
 | 1.1 | Scaffold (`uv`, `pyproject.toml` + `issue2pr` entry point, `src/issue2pr/`, `.gitignore`, `.env.example`, ruff + pytest) + first commit on `main` (G8) | `uv run issue2pr --help`; `uv run pytest` runs | done |
 | 1.2 | Fixture `fixtures/minilib/` + `fixtures/tasks.json` (G11, 6 tasks) | each check command fails as shipped (distractor task's own failing test excluded) | done |
-| 1.3 | `Runner` seam + `HostRunner` (G12, G13) | tests: timeout fires, denylist blocks, cwd locked | todo |
+| 1.3 | `Runner` seam + `HostRunner` (G12, G13, G24) | tests: timeout fires, denylist blocks, cwd locked | done |
 | 1.4 | `Toolbox`: 6 tools, schemas, truncation, path confinement (G14) | tests: edit 0/>1 match rejected, create-only-if-missing, path escape rejected, truncation marker, `finish` sets `finished` | todo |
 | 1.5 | `RunLog` (D19) | test: one valid JSON line per event, flushed | todo |
 | 1.6 | `LLM` seam: `Turn`, `FakeLLM` (D22) | FakeLLM replays a script | todo |
