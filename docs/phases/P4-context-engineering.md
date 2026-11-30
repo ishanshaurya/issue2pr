@@ -29,4 +29,4 @@ To be written after the open questions are settled.
 - Repo map format and size budget in the system prompt.
 - History compaction trigger and method.
 - Which model runs the search sub-agent.
-- Metrics for before/after (steps, tokens, pass rate on `tasks.json`) and how many runs per task.
+- Metrics for before/after (steps, tokens, pass rate on `tasks.json`) (runs per task: 3, per P1 G20).

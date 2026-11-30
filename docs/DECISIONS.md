@@ -52,10 +52,10 @@ Git and GitHub are **not** agent tools.
 ### CLI contract (stable once P1 lands — pg-bug-bench depends on it)
 
 ```
-issue2pr run --repo <path> --task "<text>" --log <file.jsonl> [--force]
+issue2pr run --repo <path> --task "<text>" --log <file.jsonl> [--force] [--sandbox host|docker]
 ```
 
-Edits files in place. The caller passes a disposable copy as `--repo`; the CLI never copies, and the check command runs on that same `--repo` afterwards. If `--repo` is a git repo with uncommitted changes, the CLI refuses (exit 3) unless `--force` is given (P1 G17). Exit codes:
+Edits files in place. The caller passes a disposable copy as `--repo`; the CLI never copies, and the check command runs on that same `--repo` afterwards. If `--repo` is a git repo with uncommitted changes, the CLI refuses (exit 3) unless `--force` is given (P1 G17). `--sandbox` defaults to `host`; `docker` arrives in P2, and until then is rejected with exit 3 (P1 G22). Exit codes:
 
 | Code | Meaning |
 |---|---|
@@ -96,19 +96,19 @@ Each decision has an ID so commits/PRs can cite it (e.g. "per D7").
 | D6 | Explicit `finish(summary)` tool ends a run. No tool call without finish → one nudge, then failure. | "Stopped calling tools" happens by accident; finish also gives the verdict text. |
 | D7 | `edit_file` with `old_string=""` creates a file only if missing; else error. | Lets the agent add tests without a 7th tool. |
 | D8 | Tool results truncated at 8k chars with `[truncated, N more chars]`. | Protects the 200k token budget. Real compaction is P4. |
-| D9 | Caps: ~40 tool calls, ~200k tokens per task (running total of prompt + completion across all calls, P1 G3). Hit → exit 1. | Bounded cost and runaway loops. |
+| D9 | Caps: 40 tool calls; a per-call context limit (~60k tokens); a cumulative ceiling (~600k, prompt + completion across all calls). Numbers are starting values, tuned at step 1.8 from measured runs (P1 G3, G21). Hit → exit 1. | Bounded cost and runaway loops. |
 | D10 | Exit codes 0/1/2/3 as in the table above; part of the stable interface. No `finish` after the nudge = exit 1 (P1 G16). | pg-bug-bench reads them. |
 | D11 | Harness runs the check command after `finish` and records pass/fail itself. | Never trust the agent's own claim. |
 | D12 | P1 `run` executes on the host, guarded: always against a temp copy of the repo (the CLI edits `--repo` in place; the **caller** makes the copy — eval script per task, pg-bug-bench its own; see P1 G2), `cwd` locked to it, timeout, denylist (`git push`, `curl`, `wget`, `sudo`, `rm -rf /`, `~`). Risk accepted until P2. | Keeps P1 small; real isolation arrives in P2. |
 | D13 | `search` is pure Python, not ripgrep. | No extra dependency on host or in container. |
-| D14 | Sandbox (P2): loop on host; temp repo copy bind-mounted into the container; file tools act on the host copy; `run` via `docker exec`. Two phases: deps install with network ON, then the **whole agent phase with network OFF** (`--network none`). | Simpler to prove and stricter than "off only during tests". |
+| D14 | Sandbox (P2): loop on host; temp repo copy bind-mounted into the container; file tools act on the host copy; `run` via `docker exec` (chosen with `--sandbox docker`, P1 G22). Two phases: deps install with network ON, then the **whole agent phase with network OFF** (`--network none`). | Simpler to prove and stricter than "off only during tests". |
 | D15 | Agent pushes only `agent/issue-<N>` and opens a **draft** PR; never touches `main`. Git is done by harness code, not by the agent. | Rule holds by construction. |
 | D16 | Failed runs: issue comment with verdict + log summary, **no PR**. | No noise PRs. |
 | D17 | GitHub auth: fine-grained PAT scoped to demo repos (issues: read; contents + pull requests: write). No GitHub App. | Simplest auth that is still least-privilege. |
 | D18 | Webhook (P3): runs locally on the Mac via smee.io; FastAPI; HMAC signature check on every event; dedupe on `X-GitHub-Delivery` + issue number in a local JSON file; in-process queue, **one worker**. No Redis/Celery, no paid hosting. | Free; one run at a time fits free-tier rate limits. "Deploy to a VM" is future work. |
 | D19 | Observability: one JSONL file per run, one line per LLM call or tool call: timestamp, kind, model, tokens in/out, latency, cost estimate, tool name, args summary, result size, error. | Debugging + numbers for pg-bug-bench and the write-up. |
 | D20 | `cost_estimate` = hypothetical cost at the provider's **paid** list price, from a price table in code, labelled as an estimate. | Fair comparison against Claude Code / Codex in pg-bug-bench. |
-| D21 | Fixture: `fixtures/minilib/` (pure Python, ~5 modules, pytest) + `fixtures/tasks.json` with 5 tasks of rising difficulty: off-by-one, wrong operator, 2-file bug, missing edge case, needs a new test. Each task = issue text + check command. Exact bugs: P1 G11. | Fast, controlled dev loop. |
+| D21 | Fixture: `fixtures/minilib/` (pure Python, ~5 modules, pytest) + `fixtures/tasks.json` with 6 tasks of rising difficulty: off-by-one, wrong operator, 2-file bug, missing edge case, needs a new test, plus a distractor (unrelated failing test the agent must leave alone). Each task = issue text + check command. Exact bugs: P1 G11; check rules: G18–G20. | Fast, controlled dev loop. |
 | D22 | Unit tests use a `FakeLLM` that replays scripted responses (no network, no keys, runs in CI). Real-model runs are a separate eval script over `tasks.json`. | Deterministic tests; real evals kept separate. |
 | D23 | Tests cover real behaviour (loop stops at caps, edit rejects ambiguous match, sandbox has no network), not trivial asserts. | Owner's rule. |
 | D24 | Targets: dev on the fixture; live demo on `ishanshaurya/crowdsense` (Python, ~33 test files). | Realistic demo repo the owner knows. |
@@ -132,7 +132,7 @@ Each step is roughly one commit. Each phase ends with its PR and git tag.
 
 ### P1 — core loop CLI (week 1) · tag `p1` → [`phases/P1-core-loop.md`](phases/P1-core-loop.md)
 
-**Done when:** `issue2pr run --repo <copy of fixtures/minilib> --task "<text>"` passes ≥3 of 5 tasks on Gemini, caps enforced, JSONL log written, unit tests green.
+**Done when:** `issue2pr run --repo <copy of fixtures/minilib> --task "<text>"` passes ≥9 of 18 runs (6 tasks × 3) on Gemini, caps enforced, JSONL log written, unit tests green.
 
 ### P2 — Docker sandbox (weeks 1–2) · tag `p2` → [`phases/P2-docker-sandbox.md`](phases/P2-docker-sandbox.md)
 

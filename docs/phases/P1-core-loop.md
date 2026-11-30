@@ -4,7 +4,7 @@
 
 **Done when:** `issue2pr run --repo <copy of fixtures/minilib> --task "<text>"` passes ≥9 of 18 runs (6 tasks × 3) on Gemini, caps enforced, JSONL log written, unit tests green.
 
-**Status:** decisions done (G1–G20 confirmed 2026-11-29/30). Build in progress: 1.1–1.2 done. Next: step 1.3.
+**Status:** decisions done (G1–G23 confirmed 2026-11-29/30). Build in progress: 1.1–1.2 done. Next: step 1.3.
 
 ## Locked decisions that apply (see `../DECISIONS.md`)
 
@@ -28,7 +28,7 @@
 |---|---|---|---|
 | G1 | No Phase 0. Setup (keys, Python 3.12, first commit) stays inside step 1.1. | Decisions already locked; a separate phase adds nothing. | — |
 | G2 | CLI edits `--repo` in place. The **caller** makes the temp copy (eval script per task; pg-bug-bench its own). | Keeps the stable CLI contract; copying is the harness's job. | D12 |
-| G3 | Token cap = running total of prompt + completion tokens across all LLM calls in the run. | Matches cost estimate (D20) and free-tier limits; P4 compaction shows up directly. | D9 |
+| G3 | ~~Token cap = running total of prompt + completion tokens~~ → superseded by G21. Token counting is still prompt + completion per call, summed. | Matches cost estimate (D20). | D9 |
 | G4 | Keep D5 sticky fallback as is, even though Groq free tier is ~8K tokens/min. Recheck real limits at 1.8. | Simple; a 429 → exit 2 is honest and visible in the log. | — |
 | G5 | Tasks file is `fixtures/tasks.json`, not YAML. | No `pyyaml` dependency. | D21, D22 |
 | G6 | Eval is a standalone `scripts/eval_fixture.py` that calls the CLI as a subprocess. | CLI stays `run` only; eval exercises the same contract pg-bug-bench uses. | — |
@@ -46,6 +46,9 @@
 | G18 | Anti-cheat check: before the check command, harness overwrites existing `tests/` files from the pristine fixture, then runs the **full suite**. New test files the agent added are kept. (2026-11-30) | Agent can't pass by editing tests or by breaking other features; keeps D11 true. | D11 |
 | G19 | Task 5 mutation check: harness breaks slugify's unicode handling in a scratch copy; the agent's new test must **fail** there and pass on the real fix. (2026-11-30) | A useless test can't count as a pass. | D21 |
 | G20 | Eval runs each task 3 times (6 × 3 = 18 runs); P1 target ≥9/18. Eval pauses between runs for free-tier rate limits. (2026-11-30) | One run is luck; averaging gives an honest score. | P1 done-when |
+| G21 | Caps: 40 tool calls + a per-call context limit (~60k tokens) + a cumulative ceiling (~600k). Starting values; tune at 1.8 after measuring real runs. (2026-11-30) | Re-sent history makes a 200k cumulative cap trip at ~step 15–20, so the step cap could never fire; now both can. | D9 |
+| G22 | CLI gets `--sandbox host\|docker`, default `host`. P1 implements host only (docker → exit 3 "not available"); P2 adds docker; P3 worker passes docker; pg-bug-bench keeps host and uses its own container. (2026-11-30) | Keeps the stable contract working for pg-bug-bench (own Postgres + network); adding a flag later is additive. | D14, CLI contract |
+| G23 | Create public GitHub repo `ishanshaurya/issue2pr` **before step 1.3**: push `main` + `p1-core-loop`, open the P1 PR at 1.9, add CI (ruff + pytest) then. Only on the owner's go-ahead. (2026-11-30) | D26 needs real PRs; pg-bug-bench needs something to pin and pip-install. No secrets are committed (`.env` ignored). | D26 |
 
 ## Module design
 
@@ -101,7 +104,7 @@ Leaves first, so every step is testable without API keys until the real provider
 | 1.4 | `Toolbox`: 6 tools, schemas, truncation, path confinement (G14) | tests: edit 0/>1 match rejected, create-only-if-missing, path escape rejected, truncation marker, `finish` sets `finished` | todo |
 | 1.5 | `RunLog` (D19) | test: one valid JSON line per event, flushed | todo |
 | 1.6 | `LLM` seam: `Turn`, `FakeLLM` (D22) | FakeLLM replays a script | todo |
-| 1.7 | `loop.run_agent` + CLI + exit codes (G7, G15, G16, G17) | FakeLLM tests: step cap, token cap, nudge then fail, finish → exit 0; uncommitted `--repo` → exit 3, `--force` overrides | todo |
+| 1.7 | `loop.run_agent` + CLI + exit codes (G7, G15, G16, G17, G21, G22) | FakeLLM tests: step cap, token cap, nudge then fail, finish → exit 0; uncommitted `--repo` → exit 3, `--force` overrides | todo |
 | 1.8 | `ProviderChain`: confirm model IDs + limits, retry, sticky fallback, price table (D5, D20, G4, G9) | one real call per provider; test: fallback switches after one retry and stays | todo |
 | 1.9 | `verdict.check` + `scripts/eval_fixture.py` (G6, G10, G18–G20) | tests restored + full suite + mutation check (G18, G19); 3 runs/task (G20): per-run pass/fail, steps, tokens; ≥9/18 on Gemini | todo |
 
@@ -125,3 +128,9 @@ Why: the first fixture plan could give a fake or lucky score. Decisions:
 - Eval is slower (18 runs) → pause between runs; Groq 8K tokens/min is a poor fallback here (G4).
 - The 6 tasks are a test, not the product: the agent is general. Real unseen repos come in P3 (crowdsense) and pg-bug-bench.
 - Risk: tuning prompts until these tasks pass = overfitting to the exam. Keep the task mix varied.
+
+## Open before build (found 2026-11-30, not decided)
+
+- **System prompt:** content, wording of the `finish` rule, how it describes the tools. The score depends on it, and no step covers writing or tuning it (suggest: v1 in 1.7, tune in 1.9).
+- **Free-tier budget for the eval:** 18 runs × ~40 calls ≈ 700 LLM calls; check Gemini's daily request limit at 1.8 and set pauses/run order accordingly (G4, G20).
+- **G12 vs real repos:** fixed 60s `run` timeout may be too short for crowdsense's suite (P3).

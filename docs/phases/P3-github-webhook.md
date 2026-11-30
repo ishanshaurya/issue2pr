@@ -33,9 +33,21 @@ The worker is a third caller of the same pieces: copy repo → `run_agent` (or t
 
 ## To grill before starting
 
-- Check command for a real issue (no `tasks.json` there): the repo's full test suite, or a command named in the issue / a repo config file?
 - Task text format: issue title + body only, or also labels and comments?
 - Worker calls `run_agent` in-process or shells out to the CLI?
 - Re-labelling the same issue later: new run, or ignored as a duplicate?
 - `agent/issue-<N>` branch already exists from an earlier run: overwrite, or new suffix?
 - Where the dedupe JSON and run logs live on the Mac.
+
+## P3 decisions (grilled 2026-11-30)
+
+| ID | Decision | Why |
+|---|---|---|
+| P3-G1 | Real-issue check = the repo's **full test suite**. Before it runs, any existing test file the agent modified is reverted from git (new test files are kept). First confirm via the P2 step 2.6 spike that crowdsense's suite runs offline. | No hidden tests on real issues; this keeps the P1 anti-cheat idea (G18) and keeps "pass" meaningful for the demo. |
+
+## Gaps to grill before starting (found 2026-11-30)
+
+- Who may trigger a run (only labels set by repo collaborators?) and how untrusted issue text is handled (prompt injection into an agent with `run`).
+- PAT stays in the harness: never in the container env or the repo copy.
+- Crash mid-run: the in-memory queue is lost; does the dedupe store record "running" vs "done" so a restart can resume or retry?
+- Fixed 60s `run` timeout vs crowdsense's suite length (P1 G12).
