@@ -1,9 +1,13 @@
+import os
+import signal
+import subprocess
+import sys
 import time
 from pathlib import Path
 
 import pytest
 
-from issue2pr.runner import BLOCKED_EXIT_CODE, HostRunner
+from issue2pr.runner import BLOCKED_EXIT_CODE, HostRunner, _kill_group
 
 
 def test_cwd_is_locked_to_root(tmp_path: Path):
@@ -44,6 +48,40 @@ def test_denylisted_commands_never_run(tmp_path: Path, cmd: str):
     result = HostRunner(tmp_path).run(f"touch ran; {cmd}")
     assert result.exit_code == BLOCKED_EXIT_CODE
     assert not (tmp_path / "ran").exists()
+
+
+def test_runaway_output_is_capped_and_the_command_killed(tmp_path: Path):
+    start = time.monotonic()
+    result = HostRunner(tmp_path, max_output_bytes=10_000).run("yes")
+    assert time.monotonic() - start < 5
+    assert "[output truncated" in result.output
+    assert len(result.output) < 10_200
+    assert not result.timed_out
+
+
+def test_timeout_returns_even_if_a_child_escapes_the_process_group(tmp_path: Path):
+    pid_file = tmp_path / "escaped.pid"
+    escaper = (
+        "import os, time, pathlib; os.setsid(); "
+        f"pathlib.Path({str(pid_file)!r}).write_text(str(os.getpid())); time.sleep(30)"
+    )
+    start = time.monotonic()
+    try:
+        result = HostRunner(tmp_path, timeout=0.5).run(
+            f'"{sys.executable}" -c "{escaper}" & sleep 30'
+        )
+        elapsed = time.monotonic() - start
+    finally:
+        if pid_file.exists():
+            os.kill(int(pid_file.read_text()), signal.SIGKILL)
+    assert result.timed_out
+    assert elapsed < 5, "runner hung waiting on a pipe held by an escaped child"
+
+
+def test_killing_an_already_finished_process_does_not_raise():
+    proc = subprocess.Popen(["true"], start_new_session=True)
+    proc.wait()
+    _kill_group(proc)
 
 
 def test_secret_env_vars_are_not_inherited(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):

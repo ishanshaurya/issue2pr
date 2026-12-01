@@ -4,7 +4,7 @@
 
 **Done when:** `issue2pr run --repo <copy of fixtures/minilib> --task "<text>"` passes ≥9 of 18 runs (6 tasks × 3) on Gemini, caps enforced, JSONL log written, unit tests green.
 
-**Status:** decisions done (G1–G24 confirmed 2026-11-29/30). Build in progress: 1.1–1.3 done. Next: step 1.4.
+**Status:** decisions done (G1–G25 confirmed 2026-11-29/30/12-01). Build in progress: 1.1–1.3 done. Next: step 1.4.
 
 ## Locked decisions that apply (see `../DECISIONS.md`)
 
@@ -50,6 +50,7 @@
 | G22 | CLI gets `--sandbox host\|docker`, default `host`. P1 implements host only (docker → exit 3 "not available"); P2 adds docker; P3 worker passes docker; pg-bug-bench keeps host and uses its own container. (2026-11-30) | Keeps the stable contract working for pg-bug-bench (own Postgres + network); adding a flag later is additive. | D14, CLI contract |
 | G23 | Create public GitHub repo `ishanshaurya/issue2pr` **before step 1.3**: push `main` + `p1-core-loop`, open the P1 PR at 1.9, add CI (ruff + pytest) then. Only on the owner's go-ahead. (2026-11-30) | D26 needs real PRs; pg-bug-bench needs something to pin and pip-install. No secrets are committed (`.env` ignored). | D26 |
 | G24 | `HostRunner` runs commands with secret-looking env vars removed: any name containing `KEY`, `TOKEN`, `SECRET` or `PASSWORD`. Other vars (incl. `PATH`) pass through. (2026-11-30) | API keys from `.env` (1.8) and the P3 GitHub token would otherwise print via `env` into LLM context and the JSONL log. Found by the security review of 1.3. | D12 |
+| G25 | `HostRunner` bounds what it waits for and reads: output capped at 1 MB (command killed, `[output truncated at N bytes]` appended); every wait after a kill has a 2s limit, so a child that left the process group and holds the pipe is abandoned, not waited on; the kill ignores "already exited". (2026-12-01) | Found by the security review of 1.3: `yes` for 60s fills memory before D8's 8k truncation runs; an escaped child could hang the runner past the 60s timeout. | D12 |
 
 ## Module design
 
